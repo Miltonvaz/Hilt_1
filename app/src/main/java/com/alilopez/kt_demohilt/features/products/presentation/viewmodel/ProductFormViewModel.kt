@@ -1,0 +1,104 @@
+package com.alilopez.kt_demohilt.features.products.presentation.viewmodel
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.alilopez.kt_demohilt.core.network.TokenManager
+import com.alilopez.kt_demohilt.features.products.data.datasource.remote.model.CreateProductRequest
+import com.alilopez.kt_demohilt.features.products.domain.usecase.CreateProductUseCase
+import com.alilopez.kt_demohilt.features.products.domain.usecase.GetProductByIdUseCase
+import com.alilopez.kt_demohilt.features.products.domain.usecase.UpdateProductUseCase
+import com.alilopez.kt_demohilt.features.products.presentation.screens.UiState.ProductFormUiState
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+@HiltViewModel
+class ProductFormViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
+    private val createProductUseCase: CreateProductUseCase,
+    private val updateProductUseCase: UpdateProductUseCase,
+    private val getProductByIdUseCase: GetProductByIdUseCase,
+    private val tokenManager: TokenManager
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(ProductFormUiState())
+    val uiState = _uiState.asStateFlow()
+
+    val productId: Int = savedStateHandle.get<Int>("id") ?: -1
+
+    var nombre by mutableStateOf("")
+    var precio by mutableStateOf("")
+    var stock by mutableStateOf("")
+    var sku by mutableStateOf("")
+    var descripcion by mutableStateOf("")
+    var categoriaId by mutableStateOf(1)
+
+    var imageName by mutableStateOf("Subir imagen del producto")
+    var selectedImageBytes by mutableStateOf<ByteArray?>(null)
+
+    init {
+        if (productId != -1) {
+            loadProductForEdit(productId)
+        }
+    }
+
+    private fun loadProductForEdit(id: Int) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val token = tokenManager.getToken() ?: ""
+            val result = getProductByIdUseCase(token, id)
+            result.onSuccess { product ->
+                _uiState.update { it.copy(currentProduct = product, isLoading = false) }
+                nombre = product.name
+                precio = product.price.toString()
+                stock = product.stock.toString()
+                sku = product.sku
+                descripcion = product.description
+            }
+            result.onFailure { error ->
+                _uiState.update { it.copy(isLoading = false, error = error.message) }
+            }
+        }
+    }
+
+    fun saveProduct(onNavigateBack: () -> Unit) {
+        _uiState.update { it.copy(isLoading = true) }
+        viewModelScope.launch {
+            val token = tokenManager.getToken() ?: ""
+            val request = CreateProductRequest(
+                sku = sku,
+                nombre = nombre,
+                descripcion = descripcion,
+                precio_venta = precio.toDoubleOrNull() ?: 0.0,
+                stock_actual = stock.toIntOrNull() ?: 0,
+                imagen_url = _uiState.value.currentProduct?.imageUrl,
+                id_categoria = categoriaId
+            )
+
+            val result = if (productId == -1) {
+                createProductUseCase(token, request, selectedImageBytes)
+            } else {
+                updateProductUseCase(token, productId, request, selectedImageBytes)
+            }
+
+            result.onSuccess {
+                _uiState.update { it.copy(isLoading = false, isSuccess = true) }
+                onNavigateBack()
+            }
+            result.onFailure { error ->
+                _uiState.update { it.copy(isLoading = false, error = error.message) }
+            }
+        }
+    }
+
+    fun clearState() {
+        _uiState.value = ProductFormUiState()
+    }
+}

@@ -20,4 +20,14 @@ object NetworkModule {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
     }
+
+    @Provides
+    @Singleton
+    @VoltioRetrofit
+    fun provideVoltioRetrofit(): Retrofit {
+        return Retrofit.Builder()
+            .baseUrl("https://voltio.ameth.shop/api/")
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+    }
 }
